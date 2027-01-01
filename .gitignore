@@ -1,0 +1,3 @@
+bof
+*.dSYM
+tests/tmp

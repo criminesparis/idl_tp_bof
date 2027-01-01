@@ -1,0 +1,49 @@
+#!/bin/sh
+# bof-git est le bof de référence des tests. Chaque commande de bof y est
+# traduite en commandes de Git. Les tests lancent chaque script deux fois,
+# avec votre bof puis avec celui-ci, et ils comparent les deux sorties.
+#
+# tests/run.py prépare un dépôt Git vide hors du répertoire de travail et il
+# règle trois variables d'environnement: GIT_DIR désigne ce dépôt,
+# GIT_WORK_TREE le répertoire de travail et GIT_OBJECT_DIRECTORY le
+# répertoire .bof/objects. Git lit et écrit donc ses objets dans le magasin
+# de bof.
+tab=$(printf '\t')
+
+# Les lignes « mode identifiant<TAB>chemin » de l'index de Git.
+index_lines() {
+    git ls-files -s -z | tr '\0' '\n' | sed "s/ [0-3]$tab/$tab/"
+}
+
+case "$1" in
+hash)
+    git hash-object -- "$2" 2>/dev/null || exit 1 ;;
+init)
+    mkdir -p .bof/objects ;;
+store)
+    git hash-object -w -- "$2" 2>/dev/null || exit 1 ;;
+cat)
+    git cat-file blob "$2" 2>/dev/null || exit 1 ;;
+index)
+    git add -A . ;;
+ls)
+    index_lines ;;
+dups)
+    # Les lignes « identifiant<TAB>chemin » sont triées, puis les
+    # identifiants qui reviennent au moins deux fois sont gardés.
+    index_lines | sed 's/^[0-7]* //' | sort | awk -F "$tab" '
+        $1 != id { if (n > 1) printf "%s", group; id = $1; n = 0; group = id "\n" }
+        { n++; group = group "\t" $2 "\n" }
+        END { if (n > 1) printf "%s", group }' ;;
+status)
+    # Git affiche deux lettres par fichier. La seconde donne l'état du fichier
+    # du répertoire par rapport à l'index. « ?? » marque un fichier absent de
+    # l'index.
+    git status --porcelain -uall -z | tr '\0' '\n' |
+        sed -n -e 's/^.M /M /p' -e 's/^.D /D /p' -e 's/^?? /? /p' | sort -k 2 ;;
+tree)
+    git write-tree ;;
+*)
+    echo "bof-git: commande inconnue" >&2
+    exit 2 ;;
+esac
